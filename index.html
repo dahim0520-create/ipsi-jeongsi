@@ -248,12 +248,24 @@ button.slot-chip.available:hover{color:#fff;}
 .booking-card.is-closed{opacity:.6;}
 .booking-status.open{background:var(--accent);color:#fff;}
 .server-msg{background:var(--accent-bg);color:var(--accent);font-size:13px;padding:10px 14px;border-radius:8px;margin-bottom:1.5rem;}
-.admin-row{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.1);font-size:13px;}
-.admin-info{color:rgba(255,255,255,.75);line-height:1.7;margin-top:6px;overflow-wrap:anywhere;}
-.admin-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
-.admin-act{font-family:inherit;font-size:12px;background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:6px;padding:6px 10px;cursor:pointer;}
-.admin-st{font-size:11px;font-weight:700;margin-left:6px;color:#f5a07a;}
-.admin-st.pending{color:#fcd34d;}.admin-st.booked{color:#6ee7a0;}
+.ac-toggle{display:flex;justify-content:space-between;width:100%;background:none;border:none;color:rgba(255,255,255,.6);font:700 12px 'Noto Sans KR',sans-serif;padding:4px 0;margin-bottom:.8rem;cursor:pointer;}
+.ac-card{border:1px solid rgba(252,211,77,.35);border-radius:8px;padding:14px;margin-bottom:10px;background:rgba(255,255,255,.04);}
+.ac-card.done{border-color:rgba(110,231,160,.35);}
+.ac-head,.ac-open{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;}
+.ac-head{margin-bottom:10px;}
+.ac-open{padding:10px 0;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:10px;color:rgba(255,255,255,.85);}
+.ac-open-acts{display:flex;align-items:center;gap:8px;flex-shrink:0;}
+.ac-none{margin-left:10px;font-size:11px;color:rgba(255,255,255,.5);}
+.ac-badge{display:inline-block;background:#78350f;color:#fcd34d;font-size:11px;font-weight:700;padding:2px 10px;border-radius:20px;margin-right:8px;}
+.done .ac-badge{background:#065f46;color:#6ee7a0;}
+.ac-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px 16px;font-size:12.5px;margin-bottom:12px;overflow-wrap:anywhere;}
+.ac-label{color:rgba(255,255,255,.55);}.ac-val{color:#fff;font-weight:600;}
+.ac-subject{background:rgba(0,0,0,.25);border-radius:6px;padding:8px 12px;font-size:12.5px;color:rgba(255,255,255,.75);line-height:1.7;margin-bottom:12px;overflow-wrap:anywhere;}
+.ac-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.ac-ok{font-size:12px;color:#6ee7a0;}
+.ac-btn{flex:1;min-width:120px;background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:6px;padding:10px 14px;font:13px 'Noto Sans KR',sans-serif;cursor:pointer;}
+.ac-btn.primary{background:var(--accent-light);border-color:var(--accent-light);font-weight:700;}
+.ac-btn.small{flex:none;min-width:0;padding:5px 10px;font-size:12px;}
 .admin-field input{color-scheme:dark;}
 </style>
 </head>
@@ -498,7 +510,7 @@ button.slot-chip.available:hover{color:#fff;}
         <div class="admin-field"><label for="adminTime">시작 시간</label><input type="time" id="adminTime" step="1800" value="13:00"></div>
       </div>
       <button class="btn-add-slot" onclick="addSlot()">+ 시간대 오픈</button>
-      <div class="admin-slots-list"><h3>시간대 목록</h3><div id="adminSlotList"></div></div>
+      <div class="admin-slots-list"><button class="ac-toggle" aria-expanded="true" onclick="toggleSlotList(this)"><span>시간대 및 예약 내역</span><span>▲</span></button><div id="adminSlotList"></div></div>
     </div>
 
     <div id="serverMsg" class="server-msg" role="status">예약 현황을 불러오는 중…</div>
@@ -732,19 +744,45 @@ async function adminLogin(ev){
   closeModal();
   db.ref(DB_ROOT+'/requests').on('value',s=>{requests=s.val()||{};setAdmin(true);},()=>{firebase.auth().signOut();alert('관리자 권한이 없는 계정입니다.');});
 }
+function adminSlots(){
+  // 앞으로의 시간대 전체 + 지난 예약(신청·완료)
+  return [...new Set([...Object.keys(seed),...Object.keys(remote)])].sort()
+    .map(k=>({key:k,date:k.split('_')[0],time:k.split('_')[1],status:statusOf(k),past:isPast(k)}))
+    .filter(s=>s.status!=='removed'&&(!s.past||s.status!=='open'));
+}
 function renderAdmin(){
-  const names={open:'예약 가능',pending:'예약 신청',booked:'예약 완료'};
-  document.getElementById('adminSlotList').innerHTML=allSlots().map(s=>{
-    const r=requests[s.key];
-    const b=(label,act)=>`<button class="admin-act" onclick="${act}">${label}</button>`;
-    let acts='';
-    if(s.status!=='booked')acts+=b(s.status==='pending'?'예약 확정':'예약 완료로 표시',`setStatus('${s.key}','booked')`);
-    if(s.status!=='open')acts+=b('예약 취소·다시 열기',`reopen('${s.key}')`);
-    acts+=b('삭제',`removeSlot('${s.key}')`);
-    const info=r?`<div class="admin-info">👤 ${esc(r.name)} · ${esc(r.grade)} · 📞 ${esc(r.phone)}<br>🖥 ${methodLabel(r.method)}${r.subject?'<br>💬 '+esc(r.subject).replace(/\n/g,'<br>'):''}</div>`
-      :s.status!=='open'?'<div class="admin-info">사이트 밖에서 받은 예약</div>':'';
-    return `<div class="admin-row"><div><strong>${dateLabel(s.date)} ${s.time}</strong> <span class="admin-st ${s.status}">${names[s.status]}</span></div>${info}<div class="admin-acts">${acts}</div></div>`;
-  }).join('');
+  const btn=(cls,label,act)=>`<button class="ac-btn ${cls}" onclick="${act}">${label}</button>`;
+  document.getElementById('adminSlotList').innerHTML=adminSlots().map(s=>{
+    const r=requests[s.key], when=`${dateLabel(s.date)} &nbsp; ${s.time} – ${endTime(s.time)}`;
+    const del=`<button class="btn-remove" aria-label="${s.date} ${s.time} 삭제" title="삭제" onclick="removeSlot('${s.key}')">×</button>`;
+    if(s.status==='open')return `<div class="ac-open"><div>${when}<span class="ac-none">예약 없음</span></div>
+      <div class="ac-open-acts">${btn('small','예약 완료로 표시',`setStatus('${s.key}','booked')`)}${del}</div></div>`;
+    const done=s.status==='booked';
+    const cell=(i,l,v)=>`<div><span class="ac-label">${i} ${l}</span> <span class="ac-val">${v}</span></div>`;
+    const info=r?`<div class="ac-grid">${cell('👤','이름',esc(r.name))}${cell('🎓','학년',esc(r.grade))}${cell('📞','연락처',esc(r.phone))}${cell('🖥','방식',methodLabel(r.method))}</div>
+      ${r.subject?`<div class="ac-subject"><span class="ac-label">💬 상담 희망 내용</span><br>${esc(r.subject).replace(/\n/g,'<br>')}</div>`:''}`
+      :'<div class="ac-subject">사이트 밖에서 받은 예약이라 신청 정보가 없습니다.</div>';
+    return `<div class="ac-card ${done?'done':'wait'}">
+      <div class="ac-head"><div><span class="ac-badge">${done?'✓ 예약 완료':'● 예약 신청'}</span><strong>${when}</strong></div>${del}</div>
+      ${info}
+      <div class="ac-acts">${done?'<span class="ac-ok">✓ 이미 확정된 예약입니다</span>':btn('primary','✓ 예약 확정',`setStatus('${s.key}','booked')`)}
+      ${r?btn('','상세 보기',`openDetail('${s.key}')`):''}${s.past?'':btn('','예약 취소·다시 열기',`reopen('${s.key}')`)}</div></div>`;
+  }).join('')||'<p class="ac-none">등록된 시간대가 없습니다.</p>';
+}
+function toggleSlotList(b){
+  const el=document.getElementById('adminSlotList');el.hidden=!el.hidden;
+  b.setAttribute('aria-expanded',String(!el.hidden));b.lastElementChild.textContent=el.hidden?'▼':'▲';
+}
+function openDetail(k){
+  const r=requests[k];if(!r)return;
+  const [date,time]=k.split('_'), at=r.createdAt?new Date(r.createdAt):null;
+  openModal(`<div class="modal-tag">관리자 — 예약 상세</div><h2>${dateLabel(date)}</h2>
+    <div class="modal-time">⏱ ${time} – ${endTime(time)} · ${statusOf(k)==='booked'?'예약 완료':'예약 신청'}</div>
+    <div class="success-detail" style="overflow-wrap:anywhere;"><strong>👤 이름</strong> &nbsp;${esc(r.name)}<br><strong>📞 연락처</strong> &nbsp;${esc(r.phone)}<br>
+    <strong>🎓 학년</strong> &nbsp;${esc(r.grade)}<br><strong>🖥 방식</strong> &nbsp;${methodLabel(r.method)}<br>
+    ${at&&!isNaN(at)?`<strong>🕒 신청 시각</strong> &nbsp;${at.toLocaleString('ko-KR')}<br>`:''}
+    <strong>💬 상담 희망 내용</strong><br>${r.subject?esc(r.subject).replace(/\n/g,'<br>'):'내용 없음'}</div>
+    <button class="btn-book" onclick="closeModal()">닫기</button>`);
 }
 const saveFail=()=>alert('저장하지 못했습니다. 다시 시도해 주세요.');
 function setStatus(k,st){return slotRef(k).set(st).catch(saveFail);}
